@@ -1,4 +1,6 @@
 import asyncio
+import json
+import os
 
 import httpx
 import pytest
@@ -121,3 +123,124 @@ def test_network_error(sleeps):
 
     with pytest.raises(FetchError, match="network error"):
         asyncio.run(make(handler).get_text("/n"))
+
+
+# ---------------------------------------------------------------- disk cache
+
+def counting(text="page"):
+    hits = []
+
+    def handler(req):
+        hits.append(1)
+        return httpx.Response(200, text=text)
+
+    return hits, handler
+
+
+def test_disk_cache_survives_a_new_process(isolated_cache, sleeps):
+    hits, handler = counting("hello")
+    assert asyncio.run(make(handler).get_text("/p")) == "hello"
+    # a new Fetcher (a new MCP session) reads from disk
+    assert asyncio.run(make(handler).get_text("/p")) == "hello"
+    assert len(hits) == 1
+    assert list(isolated_cache.glob("*.json"))
+
+
+def test_disk_cache_expires(monkeypatch, sleeps):
+    hits, handler = counting()
+    asyncio.run(make(handler).get_text("/p"))
+    monkeypatch.setattr(fetch, "CACHE_TTL_S", -1)
+    asyncio.run(make(handler).get_text("/p"))
+    assert len(hits) == 2
+
+
+@pytest.mark.parametrize("status", [429, 403, 500])
+def test_stale_copy_is_used_when_the_site_fails(monkeypatch, status, sleeps):
+    asyncio.run(make(lambda req: httpx.Response(200, text="old")).get_text("/p"))
+    monkeypatch.setattr(fetch, "CACHE_TTL_S", -1)
+    assert asyncio.run(make(lambda req: httpx.Response(status)).get_text("/p")) == "old"
+
+
+def test_stale_copy_is_used_on_network_error(monkeypatch, sleeps):
+    asyncio.run(make(lambda req: httpx.Response(200, text="old")).get_text("/p"))
+    monkeypatch.setattr(fetch, "CACHE_TTL_S", -1)
+
+    def down(req):
+        raise httpx.ConnectError("down")
+
+    assert asyncio.run(make(down).get_text("/p")) == "old"
+
+
+def test_too_old_stale_copy_is_not_used(monkeypatch, sleeps):
+    asyncio.run(make(lambda req: httpx.Response(200, text="old")).get_text("/p"))
+    monkeypatch.setattr(fetch, "CACHE_TTL_S", -1)
+    monkeypatch.setattr(fetch, "STALE_MAX_S", -1)
+    with pytest.raises(FetchError, match="HTTP 500"):
+        asyncio.run(make(lambda req: httpx.Response(500)).get_text("/p"))
+
+
+def test_sold_car_is_not_served_from_stale_cache(monkeypatch, sleeps):
+    asyncio.run(make(lambda req: httpx.Response(200, text="old")).get_text("/car"))
+    monkeypatch.setattr(fetch, "CACHE_TTL_S", -1)
+    with pytest.raises(FetchError, match="not found"):
+        asyncio.run(make(lambda req: httpx.Response(404)).get_text("/car"))
+
+
+def test_corrupt_or_foreign_cache_files_are_ignored(isolated_cache, sleeps):
+    f = make(lambda req: httpx.Response(200, text="x"))
+    key = str(httpx.URL("/p"))
+    path = f.disk._path(key)
+    isolated_cache.mkdir(parents=True, exist_ok=True)
+    for content in ("not json", '["list"]', '{"key": "other", "t": 1, "text": "x"}',
+                    json.dumps({"key": key, "t": "yesterday", "text": "x"}),
+                    json.dumps({"key": key, "t": 1, "text": 5})):
+        path.write_text(content)
+        assert f.disk.get(key) is None
+
+
+def test_unwritable_cache_dir_is_not_an_error(tmp_path, sleeps):
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    f = Fetcher(transport=httpx.MockTransport(lambda req: httpx.Response(200, text="ok")), cache_dir=blocker / "sub")
+    assert asyncio.run(f.get_text("/p")) == "ok"
+
+
+def test_prune_removes_old_files(isolated_cache, monkeypatch):
+    isolated_cache.mkdir(parents=True)
+    old = isolated_cache / "old.json"
+    new = isolated_cache / "new.json"
+    old.write_text("{}")
+    new.write_text("{}")
+    os.utime(old, (1, 1))
+    Fetcher()
+    assert not old.exists() and new.exists()
+
+
+def test_prune_ignores_files_it_cannot_remove(isolated_cache, monkeypatch):
+    isolated_cache.mkdir(parents=True)
+    old = isolated_cache / "a.json"
+    old.write_text("{}")
+    os.utime(old, (1, 1))
+
+    def locked(self, *a, **k):
+        raise PermissionError
+
+    monkeypatch.setattr(fetch.Path, "unlink", locked)
+    fetch.DiskCache(isolated_cache).prune(1, 10)
+    assert old.exists()
+
+
+@pytest.mark.parametrize("value", ["", "off", "0", "none", "OFF"])
+def test_cache_can_be_disabled(monkeypatch, value, sleeps):
+    monkeypatch.setenv("RENEW_CACHE_DIR", value)
+    f = make(lambda req: httpx.Response(200, text="memory only"))
+    assert f.disk is None
+    assert asyncio.run(f.get_text("/p")) == "memory only"
+
+
+def test_default_cache_dir(monkeypatch, tmp_path):
+    monkeypatch.delenv("RENEW_CACHE_DIR")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    assert fetch.default_cache_dir() == tmp_path / "renew-mcp"
+    monkeypatch.delenv("XDG_CACHE_HOME")
+    assert fetch.default_cache_dir() == fetch.Path.home() / ".cache" / "renew-mcp"
