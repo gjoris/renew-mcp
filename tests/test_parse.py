@@ -156,3 +156,45 @@ def test_battery_capacity_unknown(rec):
     b = parse.battery(rec)
     assert b is None or b["capacity_kwh"] is None
     assert parse.summarize(rec)["battery_kwh"] is None
+
+
+@pytest.mark.parametrize(
+    "page,msg",
+    [
+        ('window.APP_STATE=JSON.parse("{not json");', "not valid JSON"),
+        ("window.APP_STATE={not json};", "not valid JSON"),
+        ("window.APP_STATE=loadState();", "unexpected"),
+        ('window.APP_STATE=JSON.parse("[1]");', "not an object"),
+    ],
+)
+def test_extract_state_errors(page, msg):
+    with pytest.raises(parse.ParseError, match=msg):
+        parse.extract_state(page)
+
+
+def test_parse_list_skips_odd_entries():
+    page = (
+        'window.APP_STATE={"page": {"data": {"content": {"contentZone": {"a": 1, "b": {"data": '
+        '{"totalElements": 1, "data": [{"productId": "VEH_1"}, {"x": 1}], '
+        '"facets": [{"type": "term", "name": "m", "terms": [{"term": "5"}, "junk"]}, "junk"]}}}}}}}'
+    )
+    data = parse.parse_list(page)
+    assert [r["productId"] for r in data["cars"]] == ["VEH_1"]
+    assert data["facets"] == {"m": ["5"]}
+
+
+def test_content_zone_not_a_dict():
+    with pytest.raises(parse.ParseError):
+        parse.parse_list('window.APP_STATE={"page": {"data": {"content": {"contentZone": []}}}}')
+
+
+def test_small_helpers():
+    assert parse._num("12,5") == 12.5 and parse._num("abc") is None and parse._num(True) is None
+    assert parse._num("40") == 40
+    assert parse._strip_html("") is None and parse._strip_html("<p> a &amp; b </p>") == "a & b"
+    assert parse.year({"modelYear": 2024, "firstRegistrationDate": "2023-01-01"}) == 2024
+    assert parse.year({"firstRegistrationDate": "?"}) is None
+    assert parse._g([1], 5) is None
+    assert parse._kwh_in("1 kWh, 500 kWh and 52 kWh") == 52
+    assert parse._labels([{"label": "A"}, {"x": 1}, " B ", 3]) == ["A", "B"]
+    assert parse.warranty({}) is None
