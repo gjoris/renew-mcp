@@ -1,0 +1,23 @@
+[project]
+name = "renew-mcp"
+version = "0.1.0"
+description = "Read-only MCP server for Renault Group Renew Belgium used cars (Renault, Dacia, Alpine)"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+    "httpx>=0.29.0",
+    "mcp>=2.4.1",
+]
+
+[project.scripts]
+renew-mcp = "renew_mcp.server:main"
+
+[build-system]
+requires = ["uv_build>=0.9.5,<0.10.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
