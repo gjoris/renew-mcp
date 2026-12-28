@@ -1,5 +1,12 @@
 # renew-mcp
 
+[![tests](https://github.com/gjoris/renew-mcp/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/gjoris/renew-mcp/actions/workflows/tests.yml?query=branch%3Amain)
+[![live canary](https://github.com/gjoris/renew-mcp/actions/workflows/canary.yml/badge.svg)](https://github.com/gjoris/renew-mcp/actions/workflows/canary.yml)
+[![coverage](https://img.shields.io/badge/coverage-100%25%20lines%20%2B%20branches-brightgreen)](https://github.com/gjoris/renew-mcp/blob/main/pyproject.toml)
+[![release](https://img.shields.io/github/v/release/gjoris/renew-mcp)](https://github.com/gjoris/renew-mcp/releases/latest)
+[![python](https://img.shields.io/badge/python-%E2%89%A53.12-blue)](https://github.com/gjoris/renew-mcp/blob/main/pyproject.toml)
+[![license: MIT](https://img.shields.io/github/license/gjoris/renew-mcp)](https://github.com/gjoris/renew-mcp/blob/main/LICENSE)
+
 A read-only [MCP](https://modelcontextprotocol.io) server (stdio) for **Renew Belgium** —
 <https://nl-be.renew.auto>, the used-car programme of Renault Group dealers (Renault, Dacia,
 Alpine; traded-in cars of other brands show up too).
