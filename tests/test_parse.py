@@ -198,3 +198,38 @@ def test_small_helpers():
     assert parse._kwh_in("1 kWh, 500 kWh and 52 kWh") == 52
     assert parse._labels([{"label": "A"}, {"x": 1}, " B ", 3]) == ["A", "B"]
     assert parse.warranty({}) is None
+
+
+@pytest.mark.parametrize(
+    "model,version,expected",
+    [
+        ("5", "R Techno 150 hp comfort range", {"heat_pump"}),
+        ("5", "R Iconic cinq 150 hp comfort range", {"heat_pump"}),
+        ("5", "R5 dispo 24/12/2026 - Roland Garros", {"heat_pump"}),
+        ("5", "R5 Evolution | 40kWh 120cv Urban Range", set()),  # early evolution: unverified
+        ("4", "E-Tech electric 150 hp comfort range Techno", {"heat_pump"}),
+        ("4", "E-Tech electric 150 hp comfort range Iconic", {"heat_pump", "camera_360"}),
+        ("4", "R4 Evolution 120 urban range", {"heat_pump"}),
+        ("Zoe", "Intens R110", set()),
+    ],
+)
+def test_likely_equipment_from_trim(model, version, expected):
+    rec = _rec(model, version)
+    hints = parse.likely_equipment(rec)
+    assert set(hints) == expected
+    for h in hints.values():
+        assert h["source"].startswith("https://") and h["basis"]
+
+
+def test_likely_equipment_not_for_other_brands():
+    assert parse.likely_equipment(_rec("5", "Techno", brand="Dacia")) == {}
+
+
+def test_detail_adds_hints_only_where_flag_is_unknown():
+    d = parse.detail(parse.parse_detail_record(read("detail_r5_aarschot.html")))
+    assert d["heat_pump"] is None  # evidence-based flag untouched
+    assert d["likely_equipment"]["heat_pump"]["value"] is True
+    rec = _rec("5", "R Techno 150 hp comfort range")
+    rec["equipments"] = [{"label": "Warmtepomp"}]
+    d = parse.detail(rec)
+    assert d["heat_pump"] is True and "heat_pump" not in d["likely_equipment"]

@@ -33,3 +33,8 @@ Feature: Car details
   Scenario: Nonsense is refused
     When I ask for car "hello" expecting an error
     Then the error mentions "must be an id"
+
+  Scenario: An unlisted heat pump is hinted from the trim, apart from the evidence
+    When I ask for car "VEH_442712437"
+    Then the heat pump flag is unknown
+    But the car likely has a heat pump according to a Renault source
