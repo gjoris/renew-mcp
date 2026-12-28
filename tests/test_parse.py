@@ -107,3 +107,52 @@ def test_model_matches_uses_model_not_version():
 def test_battery_drops_implausible_range():
     assert parse.battery({"battery": {"type": 52, "autonomy": 51.5}})["range_km"] is None
     assert parse.battery({"battery": {"type": 52, "autonomy": 399}})["range_km"] == 399
+
+
+def _rec(model, version, description="", kwh=None, brand="Renault"):
+    rec = {"brand": {"label": brand}, "model": {"label": model}, "version": {"label": version},
+           "description": description, "productId": "VEH_1"}
+    if kwh is not None:
+        rec["battery"] = {"type": kwh}
+    return rec
+
+
+@pytest.mark.parametrize(
+    "rec,kwh,source",
+    [
+        (_rec("5", "R Techno 150 hp comfort range", kwh=52), 52, "site"),
+        (_rec("Spring", "Journey | 27.5 kWh 80cv | Caméra", kwh=0, brand="Dacia"), 27.5, "title"),
+        (_rec("Kona", "Electric Techno 39,2kWh", brand="Hyundai"), 39.2, "title"),
+        (_rec("e-Golf", "Intens 100KW Batterij 35.8KWH Automaat", brand="Volkswagen"), 35.8, "title"),
+        (_rec("Megane E-Tech", "techno EV60 220hp optimum charge"), 60, "title"),
+        (_rec("A390", "GT", "Batterij: 89 kWh / Verbruik: 17,1 kWh/100 km", brand="Alpine"), 89, "description"),
+        (_rec("Scenic", "E-Tech Electric 220 Long Range Techno"), 87, "trim"),
+        (_rec("Scenic", "techno comfort range 170 hp"), 60, "trim"),
+        (_rec("4", "E-Tech electric 150 hp comfort range Iconic"), 52, "trim"),
+        (_rec("5", "R5 Evolution urban range 120 hp"), 40, "trim"),
+        (_rec("Megane", "Iconic 220hp optimum charge"), 60, "trim"),
+        (_rec("Kangoo", "E-TECH electric L1 advance"), 45, "trim"),
+    ],
+)
+def test_battery_capacity_fallbacks(rec, kwh, source):
+    b = parse.battery(rec)
+    assert b["capacity_kwh"] == kwh
+    assert b["capacity_source"] == source
+    s = parse.summarize(rec)
+    assert s["battery_kwh"] == kwh and s["battery_kwh_source"] == source
+
+
+@pytest.mark.parametrize(
+    "rec",
+    [
+        _rec("Zoe", "B-RENT*109CV*DE DIRECTION*"),
+        _rec("Master", "E-Tech", "Verbruik 22 kWh/100km"),
+        _rec("Kangoo", "E-TECH electric GSR2 L2 advance comfort range AC22/DC80"),
+        _rec("Corsa-e", "ELEG CORSA-E 4D ELEKTRISCH 100KW 136 PK", brand="Opel"),
+        _rec("Clio", "TCe 90 techno", brand="Renault"),
+    ],
+)
+def test_battery_capacity_unknown(rec):
+    b = parse.battery(rec)
+    assert b is None or b["capacity_kwh"] is None
+    assert parse.summarize(rec)["battery_kwh"] is None
