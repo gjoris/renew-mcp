@@ -80,7 +80,12 @@ Settings (environment variables):
 ```bash
 uv run pytest                      # parser and server tests on saved fixtures
 uv run python scripts/smoke_stdio.py   # live test over stdio (hits the site)
+uv run python scripts/canary.py        # live structure check, independent of stock
 ```
+
+GitHub Actions runs the tests on every push and pull request. Every Monday it also runs
+`scripts/canary.py` against the live site; if that fails, it opens an issue "Live canary failed"
+(or comments on the open one).
 
 ## Licence and data
 
