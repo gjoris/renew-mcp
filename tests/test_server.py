@@ -79,3 +79,12 @@ def test_main_runs_stdio_server_and_quiets_httpx(monkeypatch):
     server.main()
     assert ran == [True]
     assert logging.getLogger("httpx").level == logging.WARNING
+
+
+@pytest.mark.parametrize(
+    "query,term,match",
+    [("Kangoo", "Kangoo Z.E.", True), ("Kangoo", "Kangoo", True), ("5", "500", False),
+     ("Megane E-Tech", "Megane", True), ("Scenic", "Megane E-Tech", False)],
+)
+def test_model_term_matching(query, term, match):
+    assert server.term_matches(server.model_tokens(query), term) is match

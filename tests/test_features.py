@@ -38,6 +38,14 @@ def kangoos(site, a, b):
     ]
 
 
+@given(parsers.parse('the stock is copied to {n:d} cars as "{a}" and "{b}"'))
+def copied_as(site, n, a, b):
+    base = site.records[0]
+    site.records = [
+        clone(base, i, model__label=(a if i % 2 else b), name=f"renault {(a if i % 2 else b).lower()}") for i in range(n)
+    ]
+
+
 @given(parsers.parse("car {i:d} repeats car {j:d}"))
 def repeats(site, i, j):
     site.records[i - 1] = site.records[j - 1]
@@ -87,7 +95,9 @@ ARGS = {
         brand="Renault", fuel="elektrisch", postcode="2590", radius_km=50
     ),
     'model "R5"': dict(model="R5"),
-    'model "Scenic"': dict(model="Scenic"),
+    'model "Kangoo"': dict(model="Kangoo"),
+    'model "Megane E-Tech"': dict(model="Megane E-Tech"),
+    'model "Twingo"': dict(model="Twingo"),
     'fuel "elektrisch"': dict(fuel="elektrisch"),
     "price 30000 to 34000 euro, at most 10000 km and year 2025 to 2026": dict(
         price_min=30000, price_max=34000, km_max=10000, year_min=2025, year_max=2026
@@ -136,6 +146,22 @@ def asked_fuel_brand(site, fuel, brand):
 @then(parsers.parse('the site was asked for model "{model}"'))
 def asked_model(site, model):
     assert site.requests[-1][1]["model.label.raw"] == model
+
+
+@then(parsers.parse('the site was asked for models "{a}" and "{b}"'))
+def asked_models(site, a, b):
+    asked = {p.get("model.label.raw") for _, p in site.requests} - {None}
+    assert asked == {a, b}
+
+
+@then("the site was never asked for all pages without a model")
+def no_full_read(site):
+    assert all("model.label.raw" in p for _, p in site.requests if p.get("page"))
+
+
+@then(parsers.parse("{n:d} pages were read"))
+def pages_read(ctx, n):
+    assert ctx["result"]["pages_fetched"] == n
 
 
 @then("the site was not asked for a model")

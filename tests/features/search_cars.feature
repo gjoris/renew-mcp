@@ -17,11 +17,30 @@ Feature: Search Renew used cars
     Then the site was asked for model "5"
     And 12 cars are found
 
-  Scenario: A model that is not a site value is matched locally
+  Scenario Outline: A model that covers several site values asks the site for each
+    Given the stock also has a "<a>" and a "<b>"
+    When I search with model "<query>"
+    Then the site was asked for models "<a>" and "<b>"
+    And 2 cars are found
+    And the site was never asked for all pages without a model
+
+    Examples:
+      | a      | b             | query         |
+      | Kangoo | Kangoo Z.E.   | Kangoo        |
+      | Megane | Megane E-Tech | Megane E-Tech |
+
+  Scenario: A model that is not in the stock reads the pages once and finds nothing
     Given the stock also has a "Scenic E-Tech" and a "Kangoo"
-    When I search with model "Scenic"
+    When I search with model "Twingo"
     Then the site was not asked for a model
-    And 1 cars are found
+    And 0 cars are found
+
+  Scenario: The page limit is shared by all model queries
+    Given the stock is copied to 60 cars as "Kangoo" and "Kangoo Z.E."
+    And the page limit is 2
+    When I search with model "Kangoo"
+    Then the result says it was truncated
+    And 2 pages were read
 
   Scenario: A car listed twice across pages is returned once
     Given the stock is copied to 30 cars
