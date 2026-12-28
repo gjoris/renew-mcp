@@ -61,7 +61,12 @@ Settings (environment variables):
 - **National stock only.** The site adds `eligiblePlatforms[NATIONAL]`. Cars only on a dealer
   site are not included.
 - **Equipment is dealer-entered and often empty.** A flag is `true` only when a line mentions it.
-  `null` means "not listed", not "not present". Heat pumps are rarely listed.
+  `null` means "not listed", not "not present". Heat pumps are rarely listed. When a flag is
+  `null`, `likely_equipment` can add a separate hint taken from Renault's price lists for the trim
+  in the title. That covers the heat pump on Renault 5 techno/iconic cinq/Roland-Garros and on
+  every Renault 4, and the 360° camera on Renault 4 iconic. Each hint has its `basis` and
+  `source`. It is not proof: price lists change per model year, and the trim comes from the
+  dealer's title.
 - **Prices** are Renew's. The same car can be listed at another price elsewhere (e.g. R5 Aarschot:
   € 34,300 on Renew, € 30,550 on AutoScout24).
 - **Battery data** (capacity, SoH, range) comes from dealer/battery records. When the site gives
