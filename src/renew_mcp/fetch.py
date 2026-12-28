@@ -28,8 +28,9 @@ class FetchError(RuntimeError):
 
 
 class Fetcher:
-    def __init__(self, base_url: str = BASE_URL) -> None:
+    def __init__(self, base_url: str = BASE_URL, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self.base_url = base_url
+        self._transport = transport
         self._client: httpx.AsyncClient | None = None
         self._lock = asyncio.Lock()
         self._last = 0.0
@@ -42,6 +43,7 @@ class Fetcher:
                 headers={"User-Agent": USER_AGENT, "Accept-Language": "nl-BE,nl;q=0.9"},
                 timeout=httpx.Timeout(60.0, connect=15.0),
                 follow_redirects=True,
+                transport=self._transport,
             )
         return self._client
 
