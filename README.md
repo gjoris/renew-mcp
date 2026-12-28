@@ -41,12 +41,17 @@ Settings (environment variables):
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `RENEW_MIN_INTERVAL_S` | `1.2` | Seconds between requests (never below 1). |
-| `RENEW_CACHE_TTL_S` | `900` | In-memory cache lifetime per page. |
+| `RENEW_CACHE_TTL_S` | `900` | How long a cached page counts as fresh (memory and disk). |
+| `RENEW_CACHE_DIR` | `$XDG_CACHE_HOME/renew-mcp` or `~/.cache/renew-mcp` | Disk cache; `off` or empty disables it. |
+| `RENEW_STALE_MAX_S` | `86400` | Max age of a cached page served when the site fails. |
 | `RENEW_MAX_PAGES` | `60` | Max list pages (24 cars each) per search. |
 
 ## Politeness and safety
 
-- One request at a time, at least 1 s apart, with an in-memory cache.
+- One request at a time, at least 1 s apart.
+- Pages are cached in memory and on disk, so a new MCP session doesn't fetch again. When the site
+  fails (network error, 403/429, 5xx), a cached copy up to a day old is served instead. A 404
+  (sold car) is never answered from the cache. Files older than that are removed at start-up.
 - A search with fuel or brand reads a few pages (electric: 96 cars = 4 pages). Without filters
   the whole national stock (~1,170 cars, ~49 pages) takes about a minute.
 - Downloaded content is untrusted. It is only parsed as JSON, and the results are re-checked.
