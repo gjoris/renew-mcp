@@ -212,7 +212,8 @@ async def search_cars(
 @server.tool(annotations=READ_ONLY)
 async def get_car(car: str) -> dict[str, Any]:
     """Details of one car: equipment list, flags for heat pump, tow hitch and 360° camera
-    (with the lines that triggered them; null means "not listed", not "absent"), battery
+    (with the lines that triggered them; null means "not listed", not "absent"),
+    `likely_equipment` hints from Renault price lists for the trim when a flag is null, battery
     capacity and state of health, Renew warranty, dealer address and reservation status.
 
     Args:

@@ -333,6 +333,31 @@ def equipment_flags(lines: list[str]) -> dict[str, Any]:
     return out
 
 
+# Equipment that Renault lists as standard for a trim. Only used as a separate,
+# labelled hint when the dealer did not list the item; never as evidence.
+_R5_LIST = "https://cdn.group.renault.com/ren/nl/brochures-en-prijslijsten/prijslijsten/renault5-prijslijst.pdf.asset.pdf/38160bb885.pdf"
+_R5_2024 = "https://www.autoliefhebbers.be/2024/05/23/renault-5-e-tech-electric-eerste-twee-versies-kunnen-besteld-worden/"
+_R4_LIST = "https://cdn.group.renault.com/ren/nl/brochures-en-prijslijsten/prijslijsten/renault4-prijslijst.pdf.asset.pdf/7751fd6ff2.pdf"
+_LIKELY: list[tuple[str, tuple[str, ...], str, str, str]] = [
+    ("5", ("techno", "iconic", "roland garros"), "heat_pump",
+     "standard on Renault 5 techno, iconic cinq and Roland-Garros since launch", f"{_R5_LIST} {_R5_2024}"),
+    ("4", ("evolution", "techno", "iconic"), "heat_pump", "standard on every Renault 4 trim", _R4_LIST),
+    ("4", ("iconic",), "camera_360", "360° around view camera standard on Renault 4 iconic", _R4_LIST),
+]
+
+
+def likely_equipment(rec: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    if norm(_g(rec, "brand", "label")) != "renault":
+        return {}
+    model = norm(_g(rec, "model", "label"))
+    version = f" {norm(_g(rec, 'version', 'label'))} "
+    out: dict[str, dict[str, Any]] = {}
+    for m, trims, item, basis, source in _LIKELY:
+        if model == m and any(f" {t} " in version for t in trims):
+            out[item] = {"value": True, "basis": f"{basis} (Renault price list; trim from the title)", "source": source}
+    return out
+
+
 def detail(rec: dict[str, Any]) -> dict[str, Any]:
     base = summarize(rec)
     equipment = _labels(rec.get("equipments"))
@@ -373,6 +398,7 @@ def detail(rec: dict[str, Any]) -> dict[str, Any]:
         }
     )
     base.update(equipment_flags(lines))
+    base["likely_equipment"] = {k: v for k, v in likely_equipment(rec).items() if base[k] is None}
     if not equipment and not options:
         base["equipment_note"] = "the dealer listed no equipment for this car; flags can only come from the title/description"
     return base

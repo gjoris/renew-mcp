@@ -213,3 +213,14 @@ def ask(ctx, ref):
 def got_car(ctx, pid, price, label):
     c = ctx["car"]
     assert c["id"] == pid and c["price_eur"] == price and c["warranty"]["label"] == label
+
+
+@then("the heat pump flag is unknown")
+def hp_unknown(ctx):
+    assert ctx["car"]["heat_pump"] is None and ctx["car"]["heat_pump_evidence"] == []
+
+
+@then("the car likely has a heat pump according to a Renault source")
+def hp_likely(ctx):
+    hint = ctx["car"]["likely_equipment"]["heat_pump"]
+    assert hint["value"] is True and "renault" in hint["source"]
