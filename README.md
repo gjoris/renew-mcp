@@ -58,8 +58,13 @@ Settings (environment variables):
   site framework changes these, parsing fails with a clear error.
 - **Filter names** such as `energy.groupLabel.raw`, `brand.label.raw`, `model.label.raw`,
   `prices.customerDisplayPrice=min-max`, `mileage=min-max` and `page` (1-based) are undocumented.
-- **National stock only.** The site adds `eligiblePlatforms[NATIONAL]`. Cars only on a dealer
-  site are not included.
+- **National stock only.** The site always adds `eligiblePlatforms[platform==NATIONAL]` to its
+  query and ignores URL parameters that try to change it (tested on 28 Dec 2026). The other
+  platforms in the data are `DWS`: individual dealer websites, scoped by the dealer's short name.
+  There is also `ALPINE`, the Alpine brand site, which has no used-car section in Belgium.
+  `PARTNER` and `CARE_MAKERS` are not public storefronts. Alpine cars that are national-eligible
+  (11 electric on 28 Dec 2026) are included. A car that a dealer only shows on its own website
+  is not.
 - **Equipment is dealer-entered and often empty.** A flag is `true` only when a line mentions it.
   `null` means "not listed", not "not present". Heat pumps are rarely listed. When a flag is
   `null`, `likely_equipment` can add a separate hint taken from Renault's price lists for the trim
