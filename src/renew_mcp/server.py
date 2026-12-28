@@ -70,6 +70,11 @@ def model_matches(tokens: list[str], rec: dict[str, Any]) -> bool:
     return all(t in hay for t in tokens)
 
 
+def term_matches(tokens: list[str], term: str) -> bool:
+    """A site model value such as "Kangoo Z.E." matches when it has all the query's tokens."""
+    return set(tokens) <= set(model_tokens(term))
+
+
 def _range(lo: int | None, hi: int | None) -> str | None:
     if lo is None and hi is None:
         return None
@@ -135,17 +140,28 @@ async def search_cars(
     try:
         first = await _list_page(params, 1)
         tokens = model_tokens(model) if model else []
+        queries: list[tuple[dict[str, str], dict[str, Any] | None]] = [(params, first)]
         if tokens:
-            # Push the model filter to the site when it is an exact facet value.
-            terms = first["facets"].get("model.label.raw_terms", [])
-            exact = [t for t in terms if parse.norm(t) == " ".join(tokens)]
-            if len(exact) == 1:
-                params["model.label.raw"] = exact[0]
-                first = await _list_page(params, 1)
-        pages = [first]
-        last = min(first["total_pages"], MAX_PAGES)
-        for n in range(2, last + 1):
-            pages.append(await _list_page(params, n))
+            # Ask the site once per matching model value ("Kangoo" and "Kangoo Z.E.")
+            # instead of reading every page and matching locally.
+            terms = [t for t in first["facets"].get("model.label.raw_terms", []) if term_matches(tokens, t)]
+            if terms:
+                queries = [(dict(params, **{"model.label.raw": t}), None) for t in terms]
+        pages: list[dict[str, Any]] = []
+        site_total = 0
+        truncated = False
+        for q, page1 in queries:
+            if len(pages) >= MAX_PAGES:
+                truncated = True
+                break
+            page1 = page1 or await _list_page(q, 1)
+            pages.append(page1)
+            site_total += page1["total"]
+            for n in range(2, page1["total_pages"] + 1):
+                if len(pages) >= MAX_PAGES:
+                    truncated = True
+                    break
+                pages.append(await _list_page(q, n))
     except FetchError as e:
         raise ValueError(str(e)) from None
 
@@ -195,14 +211,14 @@ async def search_cars(
     result: dict[str, Any] = {
         "count": len(out),
         "returned": min(len(out), limit),
-        "site_total": first["total"],
+        "site_total": site_total,
         "pages_fetched": len(pages),
         "cars": out[:limit],
         "source": parse.BASE_URL + parse.LIST_PATH,
         "price_note": "Renew price incl. VAT; the same car can be listed at another price elsewhere (e.g. AutoScout24).",
     }
-    if first["total_pages"] > MAX_PAGES:
-        result["truncated"] = f"only the first {MAX_PAGES} of {first['total_pages']} pages were read; add fuel/brand filters"
+    if truncated:
+        result["truncated"] = f"stopped after {MAX_PAGES} pages ({site_total} cars on the pages read so far); add fuel/brand filters"
     if origin:
         result["origin"] = {"postcode": postcode, "place": origin[0], "lat": origin[1], "lon": origin[2]}
         result["distance_note"] = "straight-line km from the dealer's coordinates to the postcode centroid"
