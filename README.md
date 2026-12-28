@@ -1,0 +1,83 @@
+# renew-mcp
+
+A read-only [MCP](https://modelcontextprotocol.io) server (stdio) for **Renew Belgium** —
+<https://nl-be.renew.auto>, the used-car programme of Renault Group dealers (Renault, Dacia,
+Alpine; traded-in cars of other brands show up too).
+
+It reads the public, server-rendered pages of the site. The stock is embedded in each page as
+`window.APP_STATE=JSON.parse("…")`; the server decodes that string as JSON. No login, no
+browser, no JavaScript is ever executed.
+
+## Tools
+
+| Tool | What it does |
+| --- | --- |
+| `search_cars` | Filters: `brand`, `model`, `fuel` (`elektrisch`, `benzine`, `diesel`, `hybride`, `lpg`), `price_min`/`price_max`, `year_min`/`year_max`, `km_max`, `postcode` + `radius_km`, `limit`. Returns price, year, km, battery kWh and state of health, warranty label, dealer, `distance_km` and the details URL. |
+| `get_car` | One car by id (`VEH_442712437`, `442712437` or the details URL): full equipment list, flags `heat_pump`, `tow_hitch`, `camera_360` (with the lines that triggered them), battery (capacity, SoH, bought or leased), Renew warranty (e.g. "Renew start 12 maanden"), accident history, dealer address/phone, reservation status. |
+
+Brand, model, fuel, price and mileage are passed to the site's own filters; year and radius are
+applied locally. Every filter is also re-checked locally. `model` ignores brand words and
+"E-Tech", and `R5` means model `5`.
+
+Example: electric Renaults within 50 km of 2590 Berlaar (28 Dec 2026: 31 cars, including two
+Renault 5 52 kWh at Group Pashuysen Aarschot for € 34,300 and € 34,850).
+
+```json
+{"brand": "Renault", "fuel": "elektrisch", "postcode": "2590", "radius_km": 50}
+```
+
+## Install
+
+Requires [uv](https://docs.astral.sh/uv/) and Python ≥ 3.12.
+
+```bash
+git clone https://github.com/gjoris/renew-mcp.git ~/Development/renew-mcp
+cd ~/Development/renew-mcp && uv sync
+claude mcp add --scope user renew -- uv run --directory ~/Development/renew-mcp renew-mcp
+```
+
+Settings (environment variables):
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `RENEW_MIN_INTERVAL_S` | `1.2` | Seconds between requests (never below 1). |
+| `RENEW_CACHE_TTL_S` | `900` | In-memory cache lifetime per page. |
+| `RENEW_MAX_PAGES` | `60` | Max list pages (24 cars each) per search. |
+
+## Politeness and safety
+
+- One request at a time, at least 1 s apart, with an in-memory cache.
+- A search with fuel or brand reads a few pages (electric: 96 cars = 4 pages). Without filters
+  the whole national stock (~1,170 cars, ~49 pages) takes about a minute.
+- Downloaded content is untrusted. It is only parsed as JSON, and the results are re-checked.
+
+## What is fragile
+
+- **Page structure.** Everything depends on `window.APP_STATE=JSON.parse("…")`, the list slice
+  with `data.totalElements` and `page.data.productParams.data` on a details page. If Renault's
+  site framework changes these, parsing fails with a clear error.
+- **Filter names** such as `energy.groupLabel.raw`, `brand.label.raw`, `model.label.raw`,
+  `prices.customerDisplayPrice=min-max`, `mileage=min-max` and `page` (1-based) are undocumented.
+- **National stock only.** The site adds `eligiblePlatforms[NATIONAL]`. Cars only on a dealer
+  site are not included.
+- **Equipment is dealer-entered and often empty.** A flag is `true` only when a line mentions it.
+  `null` means "not listed", not "not present". Heat pumps are rarely listed.
+- **Prices** are Renew's. The same car can be listed at another price elsewhere (e.g. R5 Aarschot:
+  € 34,300 on Renew, € 30,550 on AutoScout24).
+- **Battery data** (capacity, SoH, range) comes from dealer/battery records; capacity is missing
+  for some cars, and implausible ranges (< 80 km) are dropped.
+- **Availability** sometimes only sits in the title ("dispo 25/04/27"). It is exposed as
+  `available_from_hint`. `reserved` is the site's own flag.
+- Sold cars disappear: `get_car` then reports "not found".
+
+## Development
+
+```bash
+uv run pytest                      # parser and server tests on saved fixtures
+uv run python scripts/smoke_stdio.py   # live test over stdio (hits the site)
+```
+
+## Licence and data
+
+Code: MIT. Postcode coordinates: © [GeoNames](https://www.geonames.org/), CC BY 4.0. Car data
+belongs to Renault Group and its dealers. This project is not affiliated with Renault.
