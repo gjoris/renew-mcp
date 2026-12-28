@@ -95,8 +95,12 @@ Settings (environment variables):
 
 ## Development
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow: test first (BDD scenarios in
+`tests/features`, unit tests next to them), 100% line and branch coverage enforced, Conventional
+Commits, and the release process. Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
 ```bash
-uv run pytest                      # parser and server tests on saved fixtures
+uv run pytest                      # unit + BDD tests on saved fixtures, 100% coverage gate
 uv run python scripts/smoke_stdio.py   # live test over stdio (hits the site)
 uv run python scripts/canary.py        # live structure check, independent of stock
 ```
