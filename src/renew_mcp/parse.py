@@ -1,0 +1,323 @@
+"""Parse Renew pages. The stock lives in `window.APP_STATE=JSON.parse("...")`.
+
+The page content is untrusted: we locate the JS string literal, decode it as a
+JSON string and then as JSON. Nothing is ever evaluated.
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import re
+import unicodedata
+from typing import Any
+
+BASE_URL = "https://nl-be.renew.auto"
+DETAIL_PATH = "/koop-voertuigen-occasions/details.html"
+LIST_PATH = "/koop-voertuigen-occasions"
+
+_MARKER = "window.APP_STATE="
+
+
+class ParseError(ValueError):
+    pass
+
+
+def extract_state(page: str) -> dict[str, Any]:
+    i = page.find(_MARKER)
+    if i < 0:
+        raise ParseError("APP_STATE not found: the page layout changed")
+    rest = page[i + len(_MARKER):]
+    if rest.startswith('JSON.parse("'):
+        start = len('JSON.parse("')
+        j = start
+        n = len(rest)
+        while j < n:
+            ch = rest[j]
+            if ch == "\\":
+                j += 2
+                continue
+            if ch == '"':
+                break
+            j += 1
+        else:
+            raise ParseError("unterminated APP_STATE string")
+        try:
+            # JS escapes in this literal are a subset of JSON's (\" \\ \uXXXX \n ...).
+            inner = json.loads('"' + rest[start:j] + '"')
+            state = json.loads(inner)
+        except json.JSONDecodeError as e:
+            raise ParseError(f"APP_STATE is not valid JSON: {e}") from None
+    elif rest.startswith("{"):
+        try:
+            state, _ = json.JSONDecoder().raw_decode(rest)
+        except json.JSONDecodeError as e:
+            raise ParseError(f"APP_STATE is not valid JSON: {e}") from None
+    else:
+        raise ParseError("unexpected APP_STATE format")
+    if not isinstance(state, dict):
+        raise ParseError("APP_STATE is not an object")
+    return state
+
+
+def _content_zone(state: dict[str, Any]) -> dict[str, Any]:
+    try:
+        zone = state["page"]["data"]["content"]["contentZone"]
+    except (KeyError, TypeError):
+        return {}
+    return zone if isinstance(zone, dict) else {}
+
+
+def parse_list(page: str) -> dict[str, Any]:
+    """Return {"total", "page", "page_size", "total_pages", "cars": [raw records], "facets": {...}}."""
+    state = extract_state(page)
+    for slice_ in _content_zone(state).values():
+        if not isinstance(slice_, dict):
+            continue
+        data = slice_.get("data")
+        if isinstance(data, dict) and isinstance(data.get("data"), list) and "totalElements" in data:
+            facets: dict[str, list[str]] = {}
+            for f in data.get("facets") or []:
+                if isinstance(f, dict) and f.get("type") == "term":
+                    facets[str(f.get("name"))] = [str(t.get("term")) for t in f.get("terms") or [] if isinstance(t, dict)]
+            return {
+                "total": int(data.get("totalElements") or 0),
+                "page": int(data.get("currentPage") or 0),
+                "page_size": int(data.get("pageSize") or 0),
+                "total_pages": int(data.get("totalPages") or 0),
+                "cars": [r for r in data["data"] if isinstance(r, dict) and r.get("productId")],
+                "facets": facets,
+            }
+    raise ParseError("vehicle list not found in APP_STATE: the page layout changed")
+
+
+def parse_detail_record(page: str) -> dict[str, Any] | None:
+    """The single vehicle on a details page, or None when the car is gone."""
+    state = extract_state(page)
+    try:
+        rec = state["page"]["data"]["productParams"]["data"]
+    except (KeyError, TypeError):
+        return None
+    return rec if isinstance(rec, dict) and rec.get("productId") else None
+
+
+# ---------------------------------------------------------------- helpers
+
+
+def norm(s: Any) -> str:
+    s = unicodedata.normalize("NFKD", str(s or "")).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", " ", s.lower()).strip()
+
+
+def _g(d: Any, *path: Any) -> Any:
+    for p in path:
+        if isinstance(d, dict):
+            d = d.get(p)
+        elif isinstance(d, list) and isinstance(p, int) and -len(d) <= p < len(d):
+            d = d[p]
+        else:
+            return None
+    return d
+
+
+def _num(v: Any) -> float | int | None:
+    if isinstance(v, bool) or v is None:
+        return None
+    if isinstance(v, (int, float)):
+        return v
+    try:
+        f = float(str(v).replace(",", "."))
+    except ValueError:
+        return None
+    return int(f) if f.is_integer() else f
+
+
+def _strip_html(s: Any) -> str | None:
+    if not s:
+        return None
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", str(s)))).strip() or None
+
+
+def car_url(product_id: str) -> str:
+    return f"{BASE_URL}{DETAIL_PATH}?productId={product_id}"
+
+
+def _site(rec: dict[str, Any]) -> dict[str, Any]:
+    site = rec.get("vehicleExhibitionSite") or rec.get("dealer") or _g(rec, "dealers", 0) or {}
+    return site if isinstance(site, dict) else {}
+
+
+def dealer(rec: dict[str, Any]) -> dict[str, Any]:
+    s = _site(rec)
+    addr = s.get("address") or {}
+    geo = s.get("geolocalization") or {}
+    return {
+        "name": s.get("name") or _g(rec, "seller", "name"),
+        "seller": _g(rec, "seller", "name"),
+        "street": addr.get("streetAddress"),
+        "postcode": addr.get("postalCode"),
+        "city": addr.get("locality"),
+        "phone": _g(s, "telephone", "value"),
+        "dealer_id": s.get("dealerId"),
+        "lat": _num(geo.get("lat")),
+        "lon": _num(geo.get("lon")),
+    }
+
+
+def price(rec: dict[str, Any]) -> int | None:
+    p = _g(rec, "prices", 0) or {}
+    v = _num(p.get("customerDisplayPrice")) or _num(p.get("priceWithTaxes"))
+    return int(v) if v is not None else None
+
+
+def year(rec: dict[str, Any]) -> int | None:
+    my = _num(rec.get("modelYear"))
+    if my:
+        return int(my)
+    d = str(rec.get("firstRegistrationDate") or "")
+    return int(d[:4]) if re.match(r"\d{4}", d) else None
+
+
+def warranty(rec: dict[str, Any]) -> dict[str, Any] | None:
+    w = rec.get("warrantyInfo")
+    if not isinstance(w, dict) or not w:
+        return None
+    label = w.get("groupLabel") or w.get("label")
+    months = _num(w.get("duration"))
+    title = " ".join(x.capitalize() if i == 0 else x for i, x in enumerate(str(label or "").split()))
+    return {
+        "label": f"{title} {months} maanden".strip() if months else title or None,
+        "programme": label,
+        "months": months,
+        "description": _strip_html(w.get("description")),
+    }
+
+
+def battery(rec: dict[str, Any]) -> dict[str, Any] | None:
+    b = rec.get("battery")
+    if not isinstance(b, dict) or not b:
+        return None
+    leasing = b.get("leasingMode")
+    return {
+        "capacity_kwh": _num(b.get("type")) or None,
+        "usable_capacity_kwh": _num(b.get("batteryCapacity")),
+        "soh_pct": _num(b.get("soh")),
+        "soh_label": b.get("sohLabel"),
+        "soh_updated": b.get("updateDateSoh"),
+        # Dealer-entered; values like 51.5 occur, so drop anything implausible for an EV.
+        "range_km": r if (r := _num(b.get("autonomy"))) and r >= 80 else None,
+        "ownership": {"B": "bought (battery included)", "L": "battery lease"}.get(str(leasing), leasing),
+    }
+
+
+_AVAIL = re.compile(r"dispo\w*\s*(?:le\s*)?(\d{1,2}[/.]\d{1,2}[/.]\d{2,4})", re.I)
+
+
+def summarize(rec: dict[str, Any]) -> dict[str, Any]:
+    pid = str(rec.get("productId"))
+    version = _g(rec, "version", "label")
+    m = _AVAIL.search(str(version or ""))
+    bat = battery(rec) or {}
+    w = warranty(rec) or {}
+    d = dealer(rec)
+    return {
+        "id": pid,
+        "brand": _g(rec, "brand", "label"),
+        "model": _g(rec, "model", "label"),
+        "version": version,
+        "fuel": _g(rec, "energy", "label"),
+        "price_eur": price(rec),
+        "year": year(rec),
+        "first_registration": rec.get("firstRegistrationDate"),
+        "km": _num(rec.get("mileage")),
+        "power_hp": _num(_g(rec, "engine", "powerOutputHp")),
+        "gearbox": _g(rec, "transmission", "label"),
+        "body": _g(rec, "bodyType", "label"),
+        "color": _g(rec, "colorMarketing", "label"),
+        "battery_kwh": bat.get("capacity_kwh"),
+        "battery_soh_pct": bat.get("soh_pct"),
+        "warranty": w.get("label"),
+        "reserved": bool(rec.get("reserved")),
+        "available_from_hint": m.group(1) if m else None,
+        "dealer": {k: d[k] for k in ("name", "postcode", "city")},
+        "url": car_url(pid),
+    }
+
+
+# --------------------------------------------------------- equipment flags
+
+_FLAGS = {
+    "heat_pump": re.compile(r"warmtepomp|heat\s*-?pump|pompe\s+[aà]\s+chaleur|w[aä]rmepumpe", re.I),
+    "tow_hitch": re.compile(r"trekhaak|attelage|tow\s*(bar|hitch)|anh[aä]ngerkupplung|crochet", re.I),
+    "camera_360": re.compile(
+        r"(camera|cam[eé]ra|cam\b|view|vision|zicht|multiview)[^\n.;|]{0,25}360|360\s*°?[^\n.;|]{0,25}(camera|cam[eé]ra|cam\b|view|vision|zicht)|around\s*view",
+        re.I,
+    ),
+}
+
+
+def _labels(items: Any) -> list[str]:
+    out = []
+    for e in items or []:
+        if isinstance(e, dict):
+            s = e.get("label") or e.get("description")
+            if s:
+                out.append(str(s).strip())
+        elif isinstance(e, str):
+            out.append(e.strip())
+    return out
+
+
+def equipment_flags(lines: list[str]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for name, rx in _FLAGS.items():
+        hits = [ln for ln in lines if rx.search(ln)]
+        # True when listed; None = not mentioned (absence on this site is not proof).
+        out[name] = True if hits else None
+        out[f"{name}_evidence"] = hits[:5]
+    return out
+
+
+def detail(rec: dict[str, Any]) -> dict[str, Any]:
+    base = summarize(rec)
+    equipment = _labels(rec.get("equipments"))
+    options = _labels(rec.get("options")) + _labels(rec.get("accessories")) + _labels(rec.get("customizations"))
+    description = str(rec.get("description") or "")
+    lines = equipment + options + [str(base.get("version") or "")] + description.splitlines()
+    orig = _num(_g(rec, "originalPrices", 0, "priceWithTaxes"))
+    base.update(
+        {
+            "vin": rec.get("vin"),
+            "price_excl_vat_eur": _num(_g(rec, "prices", 0, "priceWithoutTaxes")),
+            "original_price_eur": orig,
+            "vat_deductible": rec.get("isTaxDeductible"),
+            "co2_g_km": _num(rec.get("co2")),
+            "power_kw": _num(_g(rec, "engine", "mainPowerOutput")),
+            "upholstery": " ".join(
+                x for x in (_g(rec, "saddlery", "matter", "label"), _g(rec, "saddlery", "color", "label")) if x
+            )
+            or None,
+            "accident_free": (not rec["hasCollision"]) if isinstance(rec.get("hasCollision"), bool) else None,
+            "battery": battery(rec),
+            "warranty": warranty(rec),
+            "dealer": dealer(rec),
+            "published": rec.get("publicationDate"),
+            "web_reservable": not rec.get("notWebReservable") and not any(
+                _g(w, "code") == "WEB_RESERVATION_NOT_AVAILABLE" for w in rec.get("warnings") or []
+            ),
+            "equipment": equipment,
+            "options": options,
+            "description": description or None,
+            "images": [
+                r.get("url")
+                for a in (rec.get("assets") or [])[:6]
+                if isinstance(a, dict) and a.get("assetType") == "picture"
+                for r in a.get("renditions") or []
+                if isinstance(r, dict) and r.get("resolutionType") == "large"
+            ],
+        }
+    )
+    base.update(equipment_flags(lines))
+    if not equipment and not options:
+        base["equipment_note"] = "the dealer listed no equipment for this car; flags can only come from the title/description"
+    return base
