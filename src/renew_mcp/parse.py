@@ -193,13 +193,67 @@ def warranty(rec: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+_KWH = re.compile(r"(?<![\d.,])(\d{1,3}(?:[.,]\d{1,2})?)\s*kwh(?!\s*/\s*\d)", re.I)
+_MEGANE_EV = re.compile(r"\bEV\s?(40|60)\b", re.I)
+
+# Battery by model + trim name, as Renault markets them (checked 2026-12-28):
+# R4/R5 https://nl.renault.be/elektrische-wagens/r5-e-tech-electric/aandrijfsysteem.html
+#       https://nl.renault.be/elektrische-wagens/r4-e-tech-electric/aandrijfsysteem.html
+# Scenic https://www.renault.ie/cars/scenic-e-tech-electric/motorization.html
+# Kangoo E-Tech https://nl.renault.be/elektrische-wagens/kangoo-e-tech-electric.html
+_TRIMS: list[tuple[set[str], str, float]] = [
+    ({"4", "5"}, "comfort range", 52),
+    ({"4", "5"}, "urban range", 40),
+    ({"scenic", "scenic e tech"}, "long range", 87),
+    ({"scenic", "scenic e tech"}, "comfort range", 60),
+    ({"megane", "megane e tech"}, "optimum charge", 60),
+]
+
+
+def _kwh_in(text: str) -> float | int | None:
+    for m in _KWH.finditer(text or ""):
+        v = _num(m.group(1))
+        if v is not None and 5 <= v <= 150:
+            return v
+    return None
+
+
+def battery_capacity(rec: dict[str, Any]) -> tuple[float | int | None, str | None]:
+    """(kWh, source): "site", then "title"/"description" text, then Renault "trim" name."""
+    v = _num(_g(rec, "battery", "type"))
+    if v:
+        return v, "site"
+    version = str(_g(rec, "version", "label") or "")
+    description = str(rec.get("description") or "")
+    model = norm(_g(rec, "model", "label"))
+    if v := _kwh_in(version):
+        return v, "title"
+    if model.startswith("megane") and (m := _MEGANE_EV.search(version)):
+        return int(m.group(1)), "title"
+    if v := _kwh_in(description):
+        return v, "description"
+    if norm(_g(rec, "brand", "label")) != "renault":
+        return None, None
+    text = norm(f"{version} {description}")
+    for models, trim, kwh in _TRIMS:
+        if model in models and trim in text:
+            return kwh, "trim"
+    # Kangoo E-Tech has one 45 kWh battery; newer "comfort range" versions are unverified.
+    if model in {"kangoo", "kangoo e tech"} and "range" not in text and ("e tech" in text or "electric" in text):
+        return 45, "trim"
+    return None, None
+
+
 def battery(rec: dict[str, Any]) -> dict[str, Any] | None:
     b = rec.get("battery")
-    if not isinstance(b, dict) or not b:
+    b = b if isinstance(b, dict) else {}
+    kwh, source = battery_capacity(rec)
+    if not b and kwh is None:
         return None
     leasing = b.get("leasingMode")
     return {
-        "capacity_kwh": _num(b.get("type")) or None,
+        "capacity_kwh": kwh,
+        "capacity_source": source,
         "usable_capacity_kwh": _num(b.get("batteryCapacity")),
         "soh_pct": _num(b.get("soh")),
         "soh_label": b.get("sohLabel"),
@@ -235,6 +289,7 @@ def summarize(rec: dict[str, Any]) -> dict[str, Any]:
         "body": _g(rec, "bodyType", "label"),
         "color": _g(rec, "colorMarketing", "label"),
         "battery_kwh": bat.get("capacity_kwh"),
+        "battery_kwh_source": bat.get("capacity_source"),
         "battery_soh_pct": bat.get("soh_pct"),
         "warranty": w.get("label"),
         "reserved": bool(rec.get("reserved")),
