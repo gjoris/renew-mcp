@@ -86,8 +86,11 @@ Settings (environment variables):
   on Scenic). `battery_kwh_source` says which (`site`, `title`, `description`, `trim`). Text
   values are dealer-entered. For BYD, Twizy/Duo, Trafic and Master E-Tech it often stays `null`.
   Implausible ranges (< 80 km) are dropped.
-- **Availability** sometimes only sits in the title ("dispo 25/04/27"). It is exposed as
-  `available_from_hint`. `reserved` is the site's own flag.
+- **Availability** sometimes only appears in the title or the description, as "DISPO 25/04/27",
+  "disponible à partir du 01/06/2027", "beschikbaar vanaf 15/03/2027", "leverbaar vanaf …" or
+  "levering: …". It is returned as `available_from` (ISO date) with the matched
+  `available_from_text`. Dates written out in words are not recognised. `reserved` is the
+  site's own flag.
 - Sold cars disappear: `get_car` then reports "not found".
 
 ## Development
