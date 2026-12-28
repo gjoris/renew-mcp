@@ -10,7 +10,7 @@ from typing import Any
 from mcp.server import MCPServer
 from mcp.types import ToolAnnotations
 
-from . import geo, parse
+from . import __version__, geo, parse
 from .fetch import Fetcher, FetchError
 
 MAX_PAGES = int(os.environ.get("RENEW_MAX_PAGES", "60"))  # 24 cars per page
@@ -30,6 +30,7 @@ READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotent
 fetcher = Fetcher()
 server = MCPServer(
     name="renew",
+    version=__version__,
     instructions=(
         "Read-only access to Renew Belgium (nl-be.renew.auto), the used-car programme of Renault, "
         "Dacia and Alpine dealers (stock also contains other brands traded in). Use search_cars with "
