@@ -64,8 +64,13 @@ Settings (environment variables):
   `null` means "not listed", not "not present". Heat pumps are rarely listed.
 - **Prices** are Renew's. The same car can be listed at another price elsewhere (e.g. R5 Aarschot:
   € 34,300 on Renew, € 30,550 on AutoScout24).
-- **Battery data** (capacity, SoH, range) comes from dealer/battery records; capacity is missing
-  for some cars, and implausible ranges (< 80 km) are dropped.
+- **Battery data** (capacity, SoH, range) comes from dealer/battery records. When the site gives
+  no capacity, it is taken from the title ("42 kWh", Megane "EV60"), then from the description
+  ("Batterij: 89 kWh"; consumption such as "kWh/100 km" is ignored), and for Renault R4, R5,
+  Scenic, Megane and Kangoo E-Tech from the trim name ("comfort range" → 52 kWh on R4/R5, 60 kWh
+  on Scenic). `battery_kwh_source` says which (`site`, `title`, `description`, `trim`). Text
+  values are dealer-entered. For BYD, Twizy/Duo, Trafic and Master E-Tech it often stays `null`.
+  Implausible ranges (< 80 km) are dropped.
 - **Availability** sometimes only sits in the title ("dispo 25/04/27"). It is exposed as
   `available_from_hint`. `reserved` is the site's own flag.
 - Sold cars disappear: `get_car` then reports "not found".
