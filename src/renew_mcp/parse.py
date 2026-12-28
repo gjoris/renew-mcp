@@ -10,6 +10,7 @@ import html
 import json
 import re
 import unicodedata
+from datetime import date
 from typing import Any
 
 BASE_URL = "https://nl-be.renew.auto"
@@ -264,13 +265,33 @@ def battery(rec: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-_AVAIL = re.compile(r"dispo\w*\s*(?:le\s*)?(\d{1,2}[/.]\d{1,2}[/.]\d{2,4})", re.I)
+# "DISPO 25/04/27", "disponible à partir du 01/06/2027", "Beschikbaar vanaf 15/03/2027",
+# "leverbaar vanaf 2-4-2027", "Levering: 20/01/2027".
+_AVAIL = re.compile(
+    r"(?:dispo\w*|beschikbaar|leverbaar|levering)\s*:?\s*"
+    r"(?:(?:le|au|vanaf|op|à\s+partir\s+du|a\s+partir\s+du|from)\s+)?"
+    r"(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})\b",
+    re.I,
+)
+
+
+def availability(*texts: str) -> tuple[str | None, str | None]:
+    """(ISO date, matched text) for the first availability date in the given texts."""
+    for text in texts:
+        for m in _AVAIL.finditer(text or ""):
+            d, mo, y = (int(g) for g in m.groups())
+            y = y + 2000 if y < 100 else y
+            try:
+                return date(y, mo, d).isoformat(), m.group(0)
+            except ValueError:
+                continue
+    return None, None
 
 
 def summarize(rec: dict[str, Any]) -> dict[str, Any]:
     pid = str(rec.get("productId"))
     version = _g(rec, "version", "label")
-    m = _AVAIL.search(str(version or ""))
+    avail, avail_text = availability(str(version or ""), str(rec.get("description") or ""))
     bat = battery(rec) or {}
     w = warranty(rec) or {}
     d = dealer(rec)
@@ -293,7 +314,8 @@ def summarize(rec: dict[str, Any]) -> dict[str, Any]:
         "battery_soh_pct": bat.get("soh_pct"),
         "warranty": w.get("label"),
         "reserved": bool(rec.get("reserved")),
-        "available_from_hint": m.group(1) if m else None,
+        "available_from": avail,
+        "available_from_text": avail_text,
         "dealer": {k: d[k] for k in ("name", "postcode", "city")},
         "url": car_url(pid),
     }

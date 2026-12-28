@@ -38,7 +38,7 @@ def test_parse_list_r5():
     assert aarschot["battery_kwh"] == 52
     assert aarschot["warranty"] == "Renew start 12 maanden"
     assert aarschot["url"].endswith("details.html?productId=VEH_442712437")
-    assert any(c["available_from_hint"] == "25/04/27" for c in cars)
+    assert any(c["available_from"] == "2027-04-25" and c["available_from_text"] == "DISPO 25/04/27" for c in cars)
 
 
 def test_parse_list_without_vehicles():
@@ -233,3 +233,36 @@ def test_detail_adds_hints_only_where_flag_is_unknown():
     rec["equipments"] = [{"label": "Warmtepomp"}]
     d = parse.detail(rec)
     assert d["heat_pump"] is True and "heat_pump" not in d["likely_equipment"]
+
+
+@pytest.mark.parametrize(
+    "version,description,iso,text",
+    [
+        ("R5 Techno - DISPO 25/04/27", "", "2027-04-25", "DISPO 25/04/27"),
+        ("R5 dispo 10/02/27 - Techno", "", "2027-02-10", "dispo 10/02/27"),
+        ("R5 dispo 24/12/2026 - Roland Garros", "", "2026-12-24", "dispo 24/12/2026"),
+        ("Scenic disponible le 3.5.2027", "", "2027-05-03", "disponible le 3.5.2027"),
+        ("Scenic disponible à partir du 01/06/2027", "", "2027-06-01", "disponible à partir du 01/06/2027"),
+        ("R4 Techno", "Beschikbaar vanaf 15/03/2027", "2027-03-15", "Beschikbaar vanaf 15/03/2027"),
+        ("R4 Techno", "Wagen leverbaar vanaf 2-4-2027.", "2027-04-02", "leverbaar vanaf 2-4-2027"),
+        ("R4 Techno", "Levering: 20/01/2027", "2027-01-20", "Levering: 20/01/2027"),
+        ("R4 Techno", "Beschikbaar op 7/8/27", "2027-08-07", "Beschikbaar op 7/8/27"),
+    ],
+)
+def test_availability_dates(version, description, iso, text):
+    s = parse.summarize(_rec("5", version, description))
+    assert s["available_from"] == iso
+    assert s["available_from_text"] == text
+
+
+@pytest.mark.parametrize(
+    "version,description",
+    [
+        ("R5 Techno", "Eerste inschrijving: 24/09/2023"),  # a date, but not availability
+        ("R5 dispo 31/02/27", ""),  # impossible date
+        ("R5 Techno", "Beschikbaar in diverse kleuren"),
+    ],
+)
+def test_no_availability_date(version, description):
+    s = parse.summarize(_rec("5", version, description))
+    assert s["available_from"] is None and s["available_from_text"] is None
