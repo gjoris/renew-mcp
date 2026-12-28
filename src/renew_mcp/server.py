@@ -238,6 +238,3 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     server.run()
 
-
-if __name__ == "__main__":
-    main()

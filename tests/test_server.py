@@ -69,3 +69,13 @@ def test_get_car(fake_site):
             run(server.get_car(bad))
     with pytest.raises(ValueError):
         run(server.get_car("nonsense"))
+
+
+def test_main_runs_stdio_server_and_quiets_httpx(monkeypatch):
+    import logging
+
+    ran = []
+    monkeypatch.setattr(server.server, "run", lambda: ran.append(True))
+    server.main()
+    assert ran == [True]
+    assert logging.getLogger("httpx").level == logging.WARNING
